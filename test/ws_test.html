@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Godot WS Test Client</title>
+    <style>
+        body { font-family: monospace; max-width: 600px; margin: 40px auto; padding: 0 20px; }
+        #log { border: 1px solid #ccc; height: 300px; overflow-y: auto; padding: 8px; margin: 10px 0; background: #f9f9f9; }
+        .sent { color: #0066cc; }
+        .recv { color: #006600; }
+        .sys  { color: #999; font-style: italic; }
+        input { width: calc(100% - 70px); padding: 4px; font-family: monospace; }
+        button { width: 60px; padding: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h2>Godot WS Test Client</h2>
+    <p>Status: <span id="status" style="color:orange">Connecting...</span></p>
+    <div id="log"></div>
+    <input id="msg" type="text" value='{"type":"command","action":"ping","data":{}}' />
+    <button onclick="sendMsg()">Send</button>
+
+    <script>
+        const logEl = document.getElementById('log');
+        const statusEl = document.getElementById('status');
+        const msgInput = document.getElementById('msg');
+
+        function append(text, cls) {
+            const p = document.createElement('p');
+            p.style.margin = '2px 0';
+            p.className = cls;
+            p.textContent = text;
+            logEl.appendChild(p);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        const ws = new WebSocket('ws://localhost:9080');
+
+        ws.onopen = () => {
+            statusEl.textContent = '● Connected';
+            statusEl.style.color = 'green';
+            append('[connected to ws://localhost:9080]', 'sys');
+        };
+
+        ws.onclose = (e) => {
+            statusEl.textContent = '○ Disconnected (code ' + e.code + ')';
+            statusEl.style.color = 'red';
+            append('[disconnected: code ' + e.code + ']', 'sys');
+        };
+
+        ws.onerror = () => {
+            statusEl.textContent = '○ Error';
+            statusEl.style.color = 'red';
+            append('[error — is the Godot project running?]', 'sys');
+        };
+
+        ws.onmessage = (e) => {
+            append('< ' + e.data, 'recv');
+        };
+
+        function sendMsg() {
+            const text = msgInput.value.trim();
+            if (!text || ws.readyState !== WebSocket.OPEN) return;
+            ws.send(text);
+            append('> ' + text, 'sent');
+        }
+
+        msgInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter') sendMsg();
+        });
+    </script>
+</body>
+</html>
