@@ -19,6 +19,15 @@
     <div id="log"></div>
     <input id="msg" type="text" value='{"type":"command","action":"ping","data":{}}' />
     <button onclick="sendMsg()">Send</button>
+    <div id="presets" style="margin-top:8px;">
+        <button onclick="preset('move_fwd')">Thrust Fwd</button>
+        <button onclick="preset('move_back')">Thrust Back</button>
+        <button onclick="preset('move_stop')">Stop Thrust</button>
+        <button onclick="preset('turn_left')">Turn Left</button>
+        <button onclick="preset('turn_right')">Turn Right</button>
+        <button onclick="preset('turn_stop')">Stop Turn</button>
+        <button onclick="preset('get_pos')">Get Position</button>
+    </div>
 
     <script>
         const logEl = document.getElementById('log');
@@ -68,6 +77,20 @@
         msgInput.addEventListener('keydown', e => {
             if (e.key === 'Enter') sendMsg();
         });
+
+        const PRESETS = {
+            move_fwd:   '{"type":"command","action":"move","data":{"throttle":1.0}}',
+            move_back:  '{"type":"command","action":"move","data":{"throttle":-1.0}}',
+            move_stop:  '{"type":"command","action":"move","data":{"throttle":0.0}}',
+            turn_left:  '{"type":"command","action":"turn","data":{"direction":-1.0}}',
+            turn_right: '{"type":"command","action":"turn","data":{"direction":1.0}}',
+            turn_stop:  '{"type":"command","action":"turn","data":{"direction":0.0}}',
+            get_pos:    '{"type":"command","action":"get_position","data":{}}',
+        };
+        function preset(name) {
+            msgInput.value = PRESETS[name];
+            sendMsg();
+        }
     </script>
 </body>
 </html>
