@@ -74,4 +74,11 @@ func _handle_message(id: int, peer: WebSocketPeer, msg: Dictionary) -> void:
 		"ping":
 			peer.send_text(JSON.stringify({"type": "ack", "action": "ping", "peer_id": id, "status": "ok"}))
 		_:
-			peer.send_text(JSON.stringify({"type": "error", "message": "unknown action: %s" % action}))
+			pass
+
+func send_to_peer(id: int, msg: Dictionary) -> void:
+	if not _peers.has(id):
+		return
+	var peer: WebSocketPeer = _peers[id]["ws"]
+	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		peer.send_text(JSON.stringify(msg))
