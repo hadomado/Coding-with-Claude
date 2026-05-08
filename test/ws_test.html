@@ -34,12 +34,12 @@
             logEl.scrollTop = logEl.scrollHeight;
         }
 
-        const ws = new WebSocket('ws://localhost:9080');
+        const ws = new WebSocket('ws://localhost:9001');
 
         ws.onopen = () => {
             statusEl.textContent = '● Connected';
             statusEl.style.color = 'green';
-            append('[connected to ws://localhost:9080]', 'sys');
+            append('[connected to ws://localhost:9001]', 'sys');
         };
 
         ws.onclose = (e) => {
