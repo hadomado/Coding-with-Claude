@@ -8,7 +8,7 @@ extends CharacterBody2D
 
 var throttle: float = 0.0
 var turn_dir: float = 0.0
-var _peer_count: int = 0
+var _connected_peers: Dictionary = {}
 
 func _ready() -> void:
 	position = get_viewport_rect().size / 2
@@ -23,18 +23,18 @@ func _physics_process(delta: float) -> void:
 	velocity *= drag
 	move_and_slide()
 
-func _on_peer_connected(_id: int) -> void:
-	_peer_count += 1
+func _on_peer_connected(id: int) -> void:
+	_connected_peers[id] = true
 	_update_light()
 
-func _on_peer_disconnected(_id: int) -> void:
-	_peer_count = max(0, _peer_count - 1)
+func _on_peer_disconnected(id: int) -> void:
+	_connected_peers.erase(id)
 	throttle = 0.0
 	turn_dir = 0.0
 	_update_light()
 
 func _update_light() -> void:
-	if _peer_count > 0:
+	if not _connected_peers.is_empty():
 		_light.color = Color(0.1, 1.0, 0.2)
 	else:
 		_light.color = Color(1.0, 0.1, 0.1)

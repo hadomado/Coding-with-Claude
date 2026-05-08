@@ -60,7 +60,9 @@ func _receive(id: int, peer: WebSocketPeer) -> void:
 		peer.send_text(JSON.stringify({"type": "error", "message": "invalid JSON"}))
 		return
 	var msg: Dictionary = parsed
+	# signal path: ship.gd and other subscribers handle domain commands (move, turn, get_position)
 	message_received.emit(id, msg)
+	# server path: handles server-level commands only (currently: ping)
 	_handle_message(id, peer, msg)
 
 func _handle_message(id: int, peer: WebSocketPeer, msg: Dictionary) -> void:
