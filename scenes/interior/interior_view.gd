@@ -169,6 +169,9 @@ func _cmd_assign_crew(peer_id: int, data: Dictionary) -> void:
 	if path.is_empty():
 		Server.send_to_peer(peer_id, {"type": "error", "message": "no path to %s" % sid})
 		return
+	if not _crew_nodes.has(cid):
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no node for crew member %s" % cid})
+		return
 	GameState.crew[cid]["station"] = sid          # only set after path verified
 	_crew_nodes[cid].set_destination(path)
 	var eta: float = float(path.size()) / 2.0
@@ -188,11 +191,14 @@ func _cmd_move_crew(peer_id: int, data: Dictionary) -> void:
 	if c["hp"] <= 0:
 		Server.send_to_peer(peer_id, {"type": "error", "message": "%s is incapacitated" % cid})
 		return
-	GameState.crew[cid]["station"] = ""
+	if not _crew_nodes.has(cid):
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no node for crew member %s" % cid})
+		return
 	var path: Array[Vector2i] = GameState.grid.find_path(c["cell"], dest)
 	if path.is_empty():
 		Server.send_to_peer(peer_id, {"type": "error", "message": "no path to (%d,%d)" % [dest.x, dest.y]})
 		return
+	GameState.crew[cid]["station"] = ""          # only cleared after path is confirmed
 	_crew_nodes[cid].set_destination(path)
 	var eta: float = float(path.size()) / 2.0
 	Server.send_to_peer(peer_id, {"type": "ack", "action": "move_crew", "peer_id": peer_id, "status": "walking", "crew_id": cid, "eta_seconds": eta})
