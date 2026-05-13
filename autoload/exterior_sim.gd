@@ -60,11 +60,100 @@ func _tick_player(delta: float) -> void:
 func _tick_enemy(_delta: float) -> void:
 	pass  # Task 4
 
-func _tick_missiles(_delta: float) -> void:
-	pass  # Task 3
+func _tick_missiles(delta: float) -> void:
+	var to_remove: Array = []
+	for m in missiles:
+		if m["state"] == "detonated":
+			to_remove.append(m)
+			continue
 
-func _tick_decoys(_delta: float) -> void:
-	pass  # Task 3
+		# Move
+		var rad: float = deg_to_rad(float(m["heading_deg"]))
+		var step: float = float(m["speed_kms"]) * delta
+		m["position_km"] = (m["position_km"] as Vector2) + Vector2(sin(rad), cos(rad)) * step
+		m["range_flown"] = float(m["range_flown"]) + step
+
+		# Arming countdown
+		if float(m["arming_timer"]) > 0.0:
+			m["arming_timer"] = float(m["arming_timer"]) - delta
+
+		# Seeker activation (armed, still flying)
+		if float(m["arming_timer"]) <= 0.0 and m["state"] == "flying":
+			_missile_seek(m)
+
+		# Terminal homing toward last known position
+		if m["state"] == "terminal":
+			var to_lkp: Vector2 = (m["last_known_pos"] as Vector2) - (m["position_km"] as Vector2)
+			if to_lkp.length_squared() > 0.0001:
+				var desired: float = fmod(rad_to_deg(atan2(to_lkp.x, to_lkp.y)) + 360.0, 360.0)
+				var diff: float = fmod(desired - float(m["heading_deg"]) + 540.0, 360.0) - 180.0
+				m["heading_deg"] = float(m["heading_deg"]) + clampf(diff, -45.0 * delta, 45.0 * delta)
+				m["heading_deg"] = fmod(float(m["heading_deg"]) + 360.0, 360.0)
+
+		# Max range: 80km
+		if float(m["range_flown"]) >= 80.0:
+			m["state"] = "detonated"
+			missile_detonated.emit(m["id"], m["position_km"] as Vector2, "")
+			to_remove.append(m)
+			continue
+
+		# Proximity fuse: 0.5km (armed only, cannot hit own source ship)
+		if float(m["arming_timer"]) <= 0.0:
+			if m["source_id"] == "player" and _distance(m["position_km"] as Vector2, enemy["position_km"]) <= 0.5:
+				m["state"] = "detonated"
+				missile_detonated.emit(m["id"], m["position_km"] as Vector2, "enemy")
+				print("ExteriorSim: missile %d hit enemy (sub-plan 3 applies damage)" % m["id"])
+				to_remove.append(m)
+				continue
+			if m["source_id"] != "player" and _distance(m["position_km"] as Vector2, GameState.position_km) <= 0.5:
+				m["state"] = "detonated"
+				missile_detonated.emit(m["id"], m["position_km"] as Vector2, "player")
+				print("ExteriorSim: missile %d hit player (sub-plan 3 applies damage)" % m["id"])
+				to_remove.append(m)
+				continue
+			for d in decoys:
+				if _distance(m["position_km"] as Vector2, d["position_km"] as Vector2) <= 0.5:
+					m["state"] = "detonated"
+					missile_detonated.emit(m["id"], m["position_km"] as Vector2, "decoy_%d" % d["id"])
+					d["hp"] = 0
+					print("ExteriorSim: missile %d intercepted by decoy %d" % [m["id"], d["id"]])
+					to_remove.append(m)
+					break
+
+	for m in to_remove:
+		missiles.erase(m)
+
+func _missile_seek(m: Dictionary) -> void:
+	# Decoys preferred (10× weight) — check first
+	for d in decoys:
+		var bearing_to_d: float = _bearing(m["position_km"] as Vector2, d["position_km"] as Vector2)
+		var angle_diff: float = abs(fmod(bearing_to_d - float(m["heading_deg"]) + 540.0, 360.0) - 180.0)
+		if angle_diff <= 30.0:
+			m["state"] = "terminal"
+			m["last_known_pos"] = d["position_km"]
+			return
+	# Primary target
+	var primary_pos: Vector2
+	if m["source_id"] == "player":
+		primary_pos = enemy["position_km"]
+	else:
+		primary_pos = GameState.position_km
+	var bearing_to_primary: float = _bearing(m["position_km"] as Vector2, primary_pos)
+	var angle_diff: float = abs(fmod(bearing_to_primary - float(m["heading_deg"]) + 540.0, 360.0) - 180.0)
+	if angle_diff <= 30.0:
+		m["state"] = "terminal"
+		m["last_known_pos"] = primary_pos
+
+func _tick_decoys(delta: float) -> void:
+	var to_remove: Array = []
+	for d in decoys:
+		var rad: float = deg_to_rad(float(d["heading_deg"]))
+		d["position_km"] = (d["position_km"] as Vector2) + Vector2(sin(rad), cos(rad)) * float(d["speed_kms"]) * delta
+		d["lifetime_remaining"] = float(d["lifetime_remaining"]) - delta
+		if float(d["lifetime_remaining"]) <= 0.0 or int(d["hp"]) <= 0:
+			to_remove.append(d)
+	for d in to_remove:
+		decoys.erase(d)
 
 func _run_passive_scan() -> void:
 	radar_contacts.clear()
@@ -111,11 +200,37 @@ func get_stealth_current() -> float:
 		mod += 0.3
 	return GameState.stealth_base + mod
 
-func spawn_missile(_origin_km: Vector2, _bearing_deg: float, _source_id: String) -> int:
-	return -1  # Task 3
+func spawn_missile(origin_km: Vector2, bearing_deg: float, source_id: String) -> int:
+	_missile_id_counter += 1
+	var mid := _missile_id_counter
+	missiles.append({
+		"id": mid,
+		"source_id": source_id,
+		"position_km": origin_km,
+		"heading_deg": bearing_deg,
+		"speed_kms": 3.0,
+		"hp": 50,
+		"state": "flying",   # "flying" | "terminal" | "detonated"
+		"arming_timer": 2.0,
+		"last_known_pos": Vector2.ZERO,
+		"range_flown": 0.0
+	})
+	print("ExteriorSim: missile %d spawned from '%s', bearing=%.1f°" % [mid, source_id, bearing_deg])
+	return mid
 
-func spawn_decoy(_origin_km: Vector2, _bearing_deg: float) -> int:
-	return -1  # Task 3
+func spawn_decoy(origin_km: Vector2, bearing_deg: float) -> int:
+	_missile_id_counter += 1
+	var did := _missile_id_counter
+	decoys.append({
+		"id": did,
+		"position_km": origin_km,
+		"heading_deg": bearing_deg,
+		"speed_kms": 0.5,
+		"hp": 20,
+		"lifetime_remaining": 30.0
+	})
+	print("ExteriorSim: decoy %d spawned, bearing=%.1f°" % [did, bearing_deg])
+	return did
 
 func _bearing(from_km: Vector2, to_km: Vector2) -> float:
 	var d := to_km - from_km
@@ -135,7 +250,7 @@ func _on_message(peer_id: int, msg: Dictionary) -> void:
 		"get_exterior_state":     _cmd_get_exterior_state(peer_id)
 		"get_radar_returns":      _cmd_get_radar_returns(peer_id)
 		"debug_teleport_enemy":   _cmd_debug_teleport_enemy(peer_id, data)
-		"debug_spawn_missile":    pass  # Task 3
+		"debug_spawn_missile":    _cmd_debug_spawn_missile(peer_id, data)
 		"station_action":
 			var sid: String = data.get("station_id", "")
 			match sid:
@@ -177,6 +292,14 @@ func _cmd_get_exterior_state(peer_id: int) -> void:
 		"type": "ack", "action": "get_exterior_state", "peer_id": peer_id,
 		"missiles": missile_list,
 		"decoys": decoy_list
+	})
+
+func _cmd_debug_spawn_missile(peer_id: int, data: Dictionary) -> void:
+	var bearing: float = float(data.get("bearing_deg", 0.0))
+	var mid := spawn_missile(GameState.position_km, bearing, "player")
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "debug_spawn_missile", "peer_id": peer_id,
+		"missile_id": mid, "status": "ok"
 	})
 
 func _cmd_debug_teleport_enemy(peer_id: int, data: Dictionary) -> void:
