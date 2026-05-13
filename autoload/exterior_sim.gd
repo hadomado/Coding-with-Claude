@@ -67,7 +67,29 @@ func _tick_decoys(_delta: float) -> void:
 	pass  # Task 3
 
 func _run_passive_scan() -> void:
-	pass  # Task 2
+	radar_contacts.clear()
+	var operator := GameState.crewed_by("radar_room")
+	var sens_skill: int = 0
+	if operator != "":
+		sens_skill = int(GameState.crew[operator]["skills"].get("sensors", 0))
+	var passive_range: float = maxf(25.0, 30.0 + float(sens_skill - 5))
+	var error_km: float = maxf(1.0, 5.0 - float(sens_skill) * 0.4)
+	var dist := _distance(GameState.position_km, enemy["position_km"])
+	if dist <= passive_range:
+		var bearing := _bearing(GameState.position_km, enemy["position_km"])
+		var angle := randf() * TAU
+		var r := randf() * error_km
+		var offset := Vector2(cos(angle), sin(angle)) * r
+		radar_contacts.append({
+			"id": "contact_01",
+			"bearing_deg": bearing,
+			"position_estimate": {
+				"x": enemy["position_km"].x + offset.x,
+				"y": enemy["position_km"].y + offset.y
+			},
+			"error_radius_km": error_km,
+			"last_updated_sec": Time.get_ticks_msec() / 1000.0
+		})
 
 func _tick_tactical(_delta: float) -> void:
 	pass  # Task 5
@@ -111,7 +133,7 @@ func _on_message(peer_id: int, msg: Dictionary) -> void:
 		"set_heading":            _cmd_set_heading(peer_id, data)
 		"set_speed":              _cmd_set_speed(peer_id, data)
 		"get_exterior_state":     _cmd_get_exterior_state(peer_id)
-		"get_radar_returns":      pass  # Task 2
+		"get_radar_returns":      _cmd_get_radar_returns(peer_id)
 		"debug_teleport_enemy":   _cmd_debug_teleport_enemy(peer_id, data)
 		"debug_spawn_missile":    pass  # Task 3
 		"station_action":
@@ -168,4 +190,10 @@ func _cmd_debug_teleport_enemy(peer_id: int, data: Dictionary) -> void:
 		"bearing_from_player": _bearing(GameState.position_km, enemy["position_km"]),
 		"dist_km": _distance(GameState.position_km, enemy["position_km"]),
 		"status": "ok"
+	})
+
+func _cmd_get_radar_returns(peer_id: int) -> void:
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "get_radar_returns", "peer_id": peer_id,
+		"contacts": radar_contacts
 	})
