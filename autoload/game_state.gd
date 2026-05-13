@@ -73,10 +73,13 @@ var magazine: Dictionary = {
 	"reserve": {"asm": 2, "decoy": 2}
 }
 
-var grid: Object  # ShipGrid — set by InteriorView after grid is created
+var grid: ShipGrid
 
 func _ready() -> void:
-	print("GameState: initialized")
+	grid = ShipGrid.new()
+	print("GameState: initialized, grid cells=%d" % grid._floor_cells.size())
+	var test_path: Array = grid.find_path(Vector2i(2, 1), Vector2i(7, 4))
+	print("GameState: test path (2,1)→(7,4) = %d steps" % test_path.size())
 
 func effectiveness_pct(station_id: String) -> int:
 	if not stations.has(station_id):
