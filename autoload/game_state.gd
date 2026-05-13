@@ -77,7 +77,7 @@ var grid: ShipGrid
 
 func _ready() -> void:
 	grid = ShipGrid.new()
-	print("GameState: initialized, grid cells=%d" % grid._floor_cells.size())
+	print("GameState: initialized, grid cells=%d" % grid.cell_count())
 	var test_path: Array = grid.find_path(Vector2i(2, 1), Vector2i(7, 4))
 	print("GameState: test path (2,1)→(7,4) = %d steps" % test_path.size())
 
