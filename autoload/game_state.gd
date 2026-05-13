@@ -79,6 +79,8 @@ func _ready() -> void:
 	print("GameState: initialized")
 
 func effectiveness_pct(station_id: String) -> int:
+	if not stations.has(station_id):
+		return 0
 	var s: Dictionary = stations[station_id]
 	if s["hp"] == 0:
 		return 0
@@ -93,6 +95,8 @@ func effectiveness_pct(station_id: String) -> int:
 		return 100
 
 func crewed_by(station_id: String) -> String:
+	if not stations.has(station_id):
+		return ""
 	var station: Dictionary = stations[station_id]
 	for cid in crew:
 		var c: Dictionary = crew[cid]
@@ -101,6 +105,7 @@ func crewed_by(station_id: String) -> String:
 	return ""
 
 func power_used() -> int:
+	# O(crew * stations) — acceptable at prototype scale (5 crew × 14 stations)
 	var used: int = 0
 	for sid in stations:
 		if crewed_by(sid) != "":
