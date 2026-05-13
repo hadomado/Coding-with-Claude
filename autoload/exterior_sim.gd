@@ -25,7 +25,7 @@ var missiles: Array = []
 var decoys: Array = []
 var radar_contacts: Array = []
 
-var _radar_timer: float = 0.0
+var _radar_timer: float = 1.0
 var _tactical_target: String = ""
 var _tactical_timer: float = 0.0
 var _tactical_dossier: Dictionary = {}
@@ -85,7 +85,7 @@ func get_stealth_current() -> float:
 		mod -= 0.3
 	if GameState.speed_kms > 0.20:
 		mod -= 0.2
-	elif GameState.speed_kms < 0.05 and _stealth_timers["active_scan"] == 0.0:
+	elif GameState.speed_kms < 0.05 and _stealth_timers["active_scan"] == 0.0 and _stealth_timers["missile_launch"] == 0.0:
 		mod += 0.3
 	return GameState.stealth_base + mod
 
