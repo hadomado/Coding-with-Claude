@@ -57,8 +57,43 @@ func _tick_player(delta: float) -> void:
 	var rad := deg_to_rad(GameState.heading_deg)
 	GameState.position_km += Vector2(sin(rad), cos(rad)) * GameState.speed_kms * delta
 
-func _tick_enemy(_delta: float) -> void:
-	pass  # Task 4
+func _tick_enemy(delta: float) -> void:
+	if enemy["hull_hp"] <= 0:
+		return
+	var rad := deg_to_rad(enemy["heading_deg"])
+	enemy["position_km"] = (enemy["position_km"] as Vector2) + Vector2(sin(rad), cos(rad)) * float(enemy["speed_kms"]) * delta
+	_tick_enemy_ai(delta)
+
+func _tick_enemy_ai(delta: float) -> void:
+	var stealth := get_stealth_current()
+	var dist := _distance(GameState.position_km, enemy["position_km"])
+
+	# Passive → Active when player enters detection range (stealth reduces enemy range)
+	if enemy["alert"] == "passive":
+		var passive_detect := 30.0 / stealth  # ≈20km at stealth 1.5
+		if dist <= passive_detect:
+			enemy["alert"] = "active"
+			enemy_alert_changed.emit("active")
+			print("ExteriorSim: enemy ACTIVE alert — player at %.1fkm (effective range=%.1fkm)" % [dist, passive_detect])
+
+	if enemy["alert"] == "active":
+		# Turn toward player (45°/s)
+		var btop := _bearing(enemy["position_km"], GameState.position_km)
+		var diff := fmod(btop - float(enemy["heading_deg"]) + 540.0, 360.0) - 180.0
+		enemy["heading_deg"] = fmod(float(enemy["heading_deg"]) + clampf(diff, -45.0 * delta, 45.0 * delta) + 360.0, 360.0)
+
+		# Direct fire (range 15km, 3s cooldown)
+		enemy["direct_fire_cooldown"] = float(enemy["direct_fire_cooldown"]) - delta
+		if float(enemy["direct_fire_cooldown"]) <= 0.0 and dist <= 15.0:
+			enemy["direct_fire_cooldown"] = 3.0
+			print("ExteriorSim: enemy DIRECT FIRE at dist=%.1fkm (sub-plan 3 applies 80 hull dmg)" % dist)
+
+		# Missile launch (range 60km, 2 missiles total)
+		if dist <= 60.0 and int(enemy["missiles_fired"]) < int(enemy["missile_count"]):
+			enemy["missiles_fired"] = int(enemy["missiles_fired"]) + 1
+			var btop2 := _bearing(enemy["position_km"], GameState.position_km)
+			var mid := spawn_missile(enemy["position_km"], btop2, "enemy")
+			print("ExteriorSim: enemy launched missile %d at bearing=%.1f°" % [mid, btop2])
 
 func _tick_missiles(delta: float) -> void:
 	var to_remove: Array = []
