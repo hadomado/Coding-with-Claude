@@ -18,7 +18,8 @@ var enemy: Dictionary = {
 	"alert": "passive",
 	"direct_fire_cooldown": 0.0,
 	"missile_count": 2,
-	"missiles_fired": 0
+	"missiles_fired": 0,
+	"missile_launch_cooldown": 0.0
 }
 
 var missiles: Array = []
@@ -88,11 +89,13 @@ func _tick_enemy_ai(delta: float) -> void:
 			enemy["direct_fire_cooldown"] = 3.0
 			print("ExteriorSim: enemy DIRECT FIRE at dist=%.1fkm (sub-plan 3 applies 80 hull dmg)" % dist)
 
-		# Missile launch (range 60km, 2 missiles total)
-		if dist <= 60.0 and int(enemy["missiles_fired"]) < int(enemy["missile_count"]):
+		# Missile launch (range 60km, 2 missiles total, 15s between launches)
+		enemy["missile_launch_cooldown"] = maxf(0.0, float(enemy["missile_launch_cooldown"]) - delta)
+		if dist <= 60.0 and int(enemy["missiles_fired"]) < int(enemy["missile_count"]) and float(enemy["missile_launch_cooldown"]) <= 0.0:
 			enemy["missiles_fired"] = int(enemy["missiles_fired"]) + 1
 			var btop2 := _bearing(enemy["position_km"], GameState.position_km)
 			var mid := spawn_missile(enemy["position_km"], btop2, "enemy")
+			enemy["missile_launch_cooldown"] = 15.0
 			print("ExteriorSim: enemy launched missile %d at bearing=%.1f°" % [mid, btop2])
 
 func _tick_missiles(delta: float) -> void:
