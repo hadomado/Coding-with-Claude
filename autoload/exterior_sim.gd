@@ -270,6 +270,7 @@ func get_stealth_current() -> float:
 	return GameState.stealth_base + mod
 
 func spawn_missile(origin_km: Vector2, bearing_deg: float, source_id: String) -> int:
+	# Sub-plan 3: add `if source_id == "player": _stealth_timers["missile_launch"] = 30.0` here
 	_missile_id_counter += 1
 	var mid := _missile_id_counter
 	missiles.append({
@@ -430,6 +431,9 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 				"displacement_estimate_tonnes": {"min": 400, "max": 600},
 				"last_updated_sec": Time.get_ticks_msec() / 1000.0
 			})
+	# Active scan returns higher-precision contacts in the response but does not
+	# persist them into radar_contacts — passive scan owns that array and overwrites
+	# it each second. Sub-plan 3 consumers should use the ack payload for active data.
 	GameState.stations["radar_room"]["cooldown_remaining"] = 10.0
 	GameState.stations["radar_room"]["current_action"] = "active_scan"
 	_stealth_timers["active_scan"] = 30.0
