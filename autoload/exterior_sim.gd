@@ -119,6 +119,8 @@ func _tick_missiles(delta: float) -> void:
 					print("ExteriorSim: missile %d intercepted by decoy %d" % [m["id"], d["id"]])
 					to_remove.append(m)
 					break
+			if m["state"] == "detonated":
+				continue
 
 	for m in to_remove:
 		missiles.erase(m)
@@ -139,7 +141,7 @@ func _missile_seek(m: Dictionary) -> void:
 	else:
 		primary_pos = GameState.position_km
 	var bearing_to_primary: float = _bearing(m["position_km"] as Vector2, primary_pos)
-	var angle_diff: float = abs(fmod(bearing_to_primary - float(m["heading_deg"]) + 540.0, 360.0) - 180.0)
+	var angle_diff_primary: float = abs(fmod(bearing_to_primary - float(m["heading_deg"]) + 540.0, 360.0) - 180.0)
 	if angle_diff <= 30.0:
 		m["state"] = "terminal"
 		m["last_known_pos"] = primary_pos
