@@ -220,8 +220,36 @@ func _run_passive_scan() -> void:
 			"last_updated_sec": Time.get_ticks_msec() / 1000.0
 		})
 
-func _tick_tactical(_delta: float) -> void:
-	pass  # Task 5
+func _tick_tactical(delta: float) -> void:
+	if _tactical_target == "":
+		return
+	if GameState.crewed_by("tactical") == "":
+		_tactical_target = ""
+		_tactical_dossier = {}
+		return
+	var found := false
+	for c in radar_contacts:
+		if c["id"] == _tactical_target:
+			found = true
+			break
+	if not found:
+		_tactical_target = ""
+		_tactical_dossier = {}
+		return
+	_tactical_timer -= delta
+	if _tactical_timer <= 0.0 and _tactical_dossier.is_empty():
+		var operator := GameState.crewed_by("tactical")
+		var tact_skill: int = int(GameState.crew[operator]["skills"].get("tactical", 5))
+		var skill_spread: float = maxf(0.0, float(10 - tact_skill) * 5.0)
+		_tactical_dossier = {
+			"contact_id": _tactical_target,
+			"class": "corvette",
+			"displacement_estimate": "%.0f–%.0f tonnes" % [420.0 - skill_spread, 580.0 + skill_spread],
+			"weapons_signatures": ["direct_fire_charging", "missile_lock"],
+			"heading_deg": enemy["heading_deg"],
+			"speed_kms": enemy["speed_kms"]
+		}
+		print("ExteriorSim: tactical dossier ready for %s" % _tactical_target)
 
 func _tick_stealth_timers(delta: float) -> void:
 	for key in _stealth_timers:
@@ -294,8 +322,8 @@ func _on_message(peer_id: int, msg: Dictionary) -> void:
 		"station_action":
 			var sid: String = data.get("station_id", "")
 			match sid:
-				"radar_room": pass  # Task 5
-				"tactical":   pass  # Task 5
+				"radar_room": _action_radar_room(peer_id, data, data.get("action", ""))
+				"tactical":   _action_tactical(peer_id, data, data.get("action", ""))
 
 func _cmd_set_heading(peer_id: int, data: Dictionary) -> void:
 	var h: float = float(data.get("heading_deg", GameState.heading_deg))
@@ -359,4 +387,91 @@ func _cmd_get_radar_returns(peer_id: int) -> void:
 	Server.send_to_peer(peer_id, {
 		"type": "ack", "action": "get_radar_returns", "peer_id": peer_id,
 		"contacts": radar_contacts
+	})
+
+func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
+	if action != "active_scan":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown radar_room action: %s" % action})
+		return
+	var operator := GameState.crewed_by("radar_room")
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at radar_room"})
+		return
+	if GameState.stations["radar_room"]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "radar_room is offline"})
+		return
+	if float(GameState.stations["radar_room"].get("cooldown_remaining", 0.0)) > 0.0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "radar_room on cooldown (%.1fs)" % float(GameState.stations["radar_room"]["cooldown_remaining"])})
+		return
+	var bearing_deg: float = float(data.get("bearing_deg", 0.0))
+	var cone_deg: float = float(data.get("cone_deg", 30.0))
+	var sens_skill: int = int(GameState.crew[operator]["skills"].get("sensors", 0))
+	var error_km: float = maxf(0.3, (5.0 - float(sens_skill) * 0.4) * 0.30)
+	var results: Array = []
+	var dist := _distance(GameState.position_km, enemy["position_km"])
+	if dist <= 50.0:
+		var bearing_to_enemy := _bearing(GameState.position_km, enemy["position_km"])
+		var diff := abs(fmod(bearing_to_enemy - bearing_deg + 540.0, 360.0) - 180.0)
+		if diff <= cone_deg / 2.0:
+			var angle := randf() * TAU
+			var r := randf() * error_km
+			var offset := Vector2(cos(angle), sin(angle)) * r
+			results.append({
+				"id": "contact_01",
+				"bearing_deg": bearing_to_enemy,
+				"position_estimate": {
+					"x": enemy["position_km"].x + offset.x,
+					"y": enemy["position_km"].y + offset.y
+				},
+				"error_radius_km": error_km,
+				"displacement_estimate_tonnes": {"min": 400, "max": 600},
+				"last_updated_sec": Time.get_ticks_msec() / 1000.0
+			})
+	GameState.stations["radar_room"]["cooldown_remaining"] = 10.0
+	GameState.stations["radar_room"]["current_action"] = "active_scan"
+	_stealth_timers["active_scan"] = 30.0
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": "radar_room", "action_taken": "active_scan",
+		"contacts": results, "status": "ok",
+		"stealth_penalty": "-0.5 for 30s"
+	})
+
+func _action_tactical(peer_id: int, data: Dictionary, action: String) -> void:
+	if action != "track_contact":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown tactical action: %s" % action})
+		return
+	var operator := GameState.crewed_by("tactical")
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at tactical"})
+		return
+	if GameState.stations["tactical"]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "tactical is offline"})
+		return
+	var contact_id: String = data.get("contact_id", "")
+	var contact_exists := false
+	for c in radar_contacts:
+		if c["id"] == contact_id:
+			contact_exists = true
+			break
+	if not contact_exists:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "contact '%s' not in radar returns" % contact_id})
+		return
+	if _tactical_target == contact_id and not _tactical_dossier.is_empty():
+		Server.send_to_peer(peer_id, {
+			"type": "ack", "action": "station_action", "peer_id": peer_id,
+			"station_id": "tactical", "action_taken": "track_contact",
+			"status": "dossier_ready", "dossier": _tactical_dossier
+		})
+		return
+	if _tactical_target != contact_id:
+		_tactical_target = contact_id
+		_tactical_timer = 5.0
+		_tactical_dossier = {}
+	var tact_skill: int = int(GameState.crew[operator]["skills"].get("tactical", 5))
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": "tactical", "action_taken": "track_contact",
+		"status": "tracking", "contact_id": contact_id,
+		"eta_seconds": _tactical_timer, "operator_tactical_skill": tact_skill
 	})

@@ -239,12 +239,19 @@ func _cmd_get_ship_state(peer_id: int) -> void:
 		"position": {"x": GameState.position_km.x, "y": GameState.position_km.y},
 		"heading_deg": GameState.heading_deg,
 		"speed_kms": GameState.speed_kms,
-		"stealth_current": GameState.stealth_base,
+		"stealth_current": ExteriorSim.get_stealth_current(),
 		"power": {"total": GameState.power_total, "used": GameState.power_used()}
 	})
 
+const EXTERIOR_STATIONS: Array = [
+	"radar_room", "tactical", "comms",
+	"silo_a", "silo_b", "direct_fire", "point_defence"
+]
+
 func _cmd_station_action(peer_id: int, data: Dictionary) -> void:
 	var sid: String = data.get("station_id", "")
+	if sid in EXTERIOR_STATIONS:
+		return  # ExteriorSim handles these; no response from InteriorView
 	var action: String = data.get("action", "")
 	if not GameState.stations.has(sid):
 		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown station_id: %s" % sid})
