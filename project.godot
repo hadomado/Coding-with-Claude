@@ -25,4 +25,4 @@ ExteriorSim="*res://autoload/exterior_sim.gd"
 [display]
 
 window/size/viewport_width=520
-window/size/viewport_height=760
+window/size/viewport_height=1280

@@ -47,6 +47,18 @@
         <button onclick="preset('hangar_load_a')">Load Silo A (ASM)</button>
         <button onclick="preset('shields_fwd_heavy')">Shields Fwd Heavy</button>
     </div>
+    <div style="margin-top:8px;">
+        <strong>Exterior:</strong>
+        <button onclick="preset('set_heading_013')">Heading 013°</button>
+        <button onclick="preset('set_speed_max')">Full Speed</button>
+        <button onclick="preset('set_speed_stop')">Stop</button>
+        <button onclick="preset('active_scan_013')">Active Scan</button>
+        <button onclick="preset('track_contact_01')">Track contact_01</button>
+        <button onclick="preset('get_radar')">Get Radar</button>
+        <button onclick="preset('get_exterior')">Get Exterior</button>
+        <button onclick="preset('debug_teleport_near')">Enemy Near</button>
+        <button onclick="preset('debug_spawn_missile')">Spawn Missile</button>
+    </div>
 
     <script>
         const logEl = document.getElementById('log');
@@ -114,6 +126,15 @@
             hangar_unload_a:       '{"type":"command","action":"station_action","data":{"station_id":"hangar","action":"unload","silo_id":"silo_a"}}',
             hangar_load_a:         '{"type":"command","action":"station_action","data":{"station_id":"hangar","action":"load","silo_id":"silo_a","payload":"asm"}}',
             shields_fwd_heavy:     '{"type":"command","action":"station_action","data":{"station_id":"shields_port","action":"set_distribution","fore":350,"aft":150,"port":200,"starboard":100}}',
+            set_heading_013:     '{"type":"command","action":"set_heading","data":{"heading_deg":13}}',
+            set_speed_max:       '{"type":"command","action":"set_speed","data":{"speed_kms":0.25}}',
+            set_speed_stop:      '{"type":"command","action":"set_speed","data":{"speed_kms":0.0}}',
+            active_scan_013:     '{"type":"command","action":"station_action","data":{"station_id":"radar_room","action":"active_scan","bearing_deg":13,"cone_deg":40}}',
+            track_contact_01:    '{"type":"command","action":"station_action","data":{"station_id":"tactical","action":"track_contact","contact_id":"contact_01"}}',
+            get_radar:           '{"type":"command","action":"get_radar_returns","data":{}}',
+            get_exterior:        '{"type":"command","action":"get_exterior_state","data":{}}',
+            debug_teleport_near: '{"type":"command","action":"debug_teleport_enemy","data":{"x":10,"y":5}}',
+            debug_spawn_missile: '{"type":"command","action":"debug_spawn_missile","data":{"bearing_deg":63}}',
         };
         function preset(name) {
             msgInput.value = PRESETS[name];
