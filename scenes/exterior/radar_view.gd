@@ -51,8 +51,7 @@ func _draw() -> void:
 		draw_arc(_world_to_screen(d["position_km"]), 5.0, 0.0, TAU, 6, Color(0.1, 0.9, 0.9, 0.8), 1.5)
 
 	# Enemy ship indicator (visible within 60km)
-	var enemy_dist := ExteriorSim._distance(GameState.position_km, ExteriorSim.enemy["position_km"])
-	if enemy_dist <= 60.0:
+	if (GameState.position_km - (ExteriorSim.enemy["position_km"] as Vector2)).length() <= 60.0:
 		var ep := _world_to_screen(ExteriorSim.enemy["position_km"])
 		var ec := Color(0.9, 0.1, 0.1) if ExteriorSim.enemy["alert"] == "active" else Color(0.5, 0.1, 0.1)
 		draw_rect(Rect2(ep - Vector2(4, 4), Vector2(8, 8)), ec)
