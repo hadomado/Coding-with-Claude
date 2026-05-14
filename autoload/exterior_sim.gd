@@ -249,6 +249,7 @@ func _tick_tactical(delta: float) -> void:
 			"heading_deg": enemy["heading_deg"],
 			"speed_kms": enemy["speed_kms"]
 		}
+		_tactical_timer = 0.0
 		print("ExteriorSim: tactical dossier ready for %s" % _tactical_target)
 
 func _tick_stealth_timers(delta: float) -> void:
@@ -324,6 +325,8 @@ func _on_message(peer_id: int, msg: Dictionary) -> void:
 			match sid:
 				"radar_room": _action_radar_room(peer_id, data, data.get("action", ""))
 				"tactical":   _action_tactical(peer_id, data, data.get("action", ""))
+				"comms", "silo_a", "silo_b", "direct_fire", "point_defence":
+					Server.send_to_peer(peer_id, {"type": "error", "message": "station '%s' not yet implemented (Sub-plan 3)" % sid})
 
 func _cmd_set_heading(peer_id: int, data: Dictionary) -> void:
 	var h: float = float(data.get("heading_deg", GameState.heading_deg))
