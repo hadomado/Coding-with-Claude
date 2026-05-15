@@ -88,6 +88,8 @@ func _draw() -> void:
 			Vector2(sr.size.x * CELL_SIZE, sr.size.y * CELL_SIZE)
 		)
 		var col: Color = STATION_COLORS.get(sid, Color(0.4, 0.4, 0.4, 0.7))
+		if sid == "tactical" and ExteriorSim._tactical_target != "":
+			col = Color(0.9, 0.7, 0.1, 0.9)   # gold = actively tracking
 		draw_rect(pixel_rect, col)
 		draw_rect(pixel_rect, col.lightened(0.3), false, 1.5)
 

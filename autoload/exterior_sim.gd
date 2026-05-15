@@ -202,10 +202,12 @@ func _run_passive_scan() -> void:
 	if operator != "":
 		sens_skill = int(GameState.crew[operator]["skills"].get("sensors", 0))
 	var passive_range: float = maxf(25.0, 30.0 + float(sens_skill - 5))
-	var error_km: float = maxf(1.0, 5.0 - float(sens_skill) * 0.4)
+	var base_error: float = maxf(1.0, 5.0 - float(sens_skill) * 0.4)
 	var dist := _distance(GameState.position_km, enemy["position_km"])
 	if dist <= passive_range:
 		var bearing := _bearing(GameState.position_km, enemy["position_km"])
+		# Error scales linearly with distance: full base_error at max range, near-zero when close.
+		var error_km: float = maxf(0.2, base_error * (dist / passive_range))
 		var angle := randf() * TAU
 		var r := randf() * error_km
 		var offset := Vector2(cos(angle), sin(angle)) * r
@@ -258,16 +260,18 @@ func _tick_stealth_timers(delta: float) -> void:
 			_stealth_timers[key] = maxf(0.0, _stealth_timers[key] - delta)
 
 func get_stealth_current() -> float:
-	var mod: float = 0.0
+	# Multiplicative so no combination can drive stealth to 0× or negative.
+	# Penalty ratios derived from original flat values vs. stealth_base 1.5.
+	var factor: float = 1.0
 	if _stealth_timers["active_scan"] > 0.0:
-		mod -= 0.5
+		factor *= 0.667   # −0.5 equivalent (33% reduction)
 	if _stealth_timers["missile_launch"] > 0.0:
-		mod -= 0.3
+		factor *= 0.800   # −0.3 equivalent (20% reduction)
 	if GameState.speed_kms > 0.20:
-		mod -= 0.2
+		factor *= 0.867   # −0.2 equivalent (13% reduction)
 	elif GameState.speed_kms < 0.05 and _stealth_timers["active_scan"] == 0.0 and _stealth_timers["missile_launch"] == 0.0:
-		mod += 0.3
-	return GameState.stealth_base + mod
+		factor *= 1.200   # +0.3 equivalent (20% bonus)
+	return GameState.stealth_base * factor
 
 func spawn_missile(origin_km: Vector2, bearing_deg: float, source_id: String) -> int:
 	# Sub-plan 3: add `if source_id == "player": _stealth_timers["missile_launch"] = 30.0` here
@@ -410,13 +414,15 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 	var bearing_deg: float = float(data.get("bearing_deg", 0.0))
 	var cone_deg: float = float(data.get("cone_deg", 30.0))
 	var sens_skill: int = int(GameState.crew[operator]["skills"].get("sensors", 0))
-	var error_km: float = maxf(0.3, (5.0 - float(sens_skill) * 0.4) * 0.30)
+	var base_active_error: float = maxf(0.3, (5.0 - float(sens_skill) * 0.4) * 0.30)
 	var results: Array = []
 	var dist := _distance(GameState.position_km, enemy["position_km"])
 	if dist <= 50.0:
 		var bearing_to_enemy := _bearing(GameState.position_km, enemy["position_km"])
-		var diff := abs(fmod(bearing_to_enemy - bearing_deg + 540.0, 360.0) - 180.0)
+		var diff: float = abs(fmod(bearing_to_enemy - bearing_deg + 540.0, 360.0) - 180.0)
 		if diff <= cone_deg / 2.0:
+			# Error scales linearly with distance: full base error at 50km active range.
+			var error_km: float = maxf(0.15, base_active_error * (dist / 50.0))
 			var angle := randf() * TAU
 			var r := randf() * error_km
 			var offset := Vector2(cos(angle), sin(angle)) * r
