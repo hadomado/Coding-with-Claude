@@ -86,6 +86,8 @@ Returns the last passive scan result (updated every 1 second).
 
 **Response:** `contacts` array. Each contact: `id`, `bearing_deg`, `position_estimate` (`{x, y}`), `error_radius_km`, `last_updated_sec`.
 
+`bearing_deg` is **relative to ship heading**: 0° = dead ahead, 90° = starboard, 180° = astern, 270° = port.
+
 Error radius scales linearly with distance — contacts close to the ship have smaller uncertainty than contacts at max radar range.
 
 ---
@@ -147,7 +149,9 @@ Performs an active radar sweep in a cone. Requires crew at `radar_room`. 10-seco
 {"type":"command","action":"station_action","data":{"station_id":"radar_room","action":"active_scan","bearing_deg":34,"cone_deg":30}}
 ```
 
-**Response:** `contacts` array (same shape as `get_radar_returns` but also includes `displacement_estimate_tonnes: {min, max}`). Error radius scales with distance using active range (50 km).
+`bearing_deg` is **relative to ship heading** (0° = ahead, 90° = starboard). The server converts it to world bearing internally.
+
+**Response:** `contacts` array (same shape as `get_radar_returns` but also includes `displacement_estimate_tonnes: {min, max}`). `bearing_deg` in results is also relative to ship heading. Error radius scales with distance using active range (50 km).
 
 ---
 
@@ -275,6 +279,7 @@ Current stealth value is included in `get_ship_state` as `stealth_current`.
 - **Units:** km
 - **X axis:** East (+) / West (−)
 - **Y axis:** North (+) / South (−)
-- **Bearing:** 0° = North, clockwise (90° = East, 180° = South, 270° = West)
+- **Absolute bearing:** 0° = North, clockwise (90° = East, 180° = South, 270° = West). Used internally and in debug commands.
+- **Relative bearing** (used in all radar/scan outputs and `active_scan` input): 0° = dead ahead (ship heading), 90° = starboard, 180° = astern, 270° = port.
 - **Player start:** (0, 0), heading 010°
-- **Enemy start:** (20, 90) km, approximately bearing 013° at ~92 km range
+- **Enemy start:** (20, 90) km, approximately absolute bearing 013° at ~92 km range

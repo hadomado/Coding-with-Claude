@@ -205,7 +205,7 @@ func _run_passive_scan() -> void:
 	var base_error: float = maxf(1.0, 5.0 - float(sens_skill) * 0.4)
 	var dist := _distance(GameState.position_km, enemy["position_km"])
 	if dist <= passive_range:
-		var bearing := _bearing(GameState.position_km, enemy["position_km"])
+		var bearing_abs := _bearing(GameState.position_km, enemy["position_km"])
 		# Error scales linearly with distance: full base_error at max range, near-zero when close.
 		var error_km: float = maxf(0.2, base_error * (dist / passive_range))
 		var angle := randf() * TAU
@@ -213,7 +213,7 @@ func _run_passive_scan() -> void:
 		var offset := Vector2(cos(angle), sin(angle)) * r
 		radar_contacts.append({
 			"id": "contact_01",
-			"bearing_deg": bearing,
+			"bearing_deg": _to_relative_bearing(bearing_abs),
 			"position_estimate": {
 				"x": enemy["position_km"].x + offset.x,
 				"y": enemy["position_km"].y + offset.y
@@ -309,6 +309,9 @@ func spawn_decoy(origin_km: Vector2, bearing_deg: float) -> int:
 func _bearing(from_km: Vector2, to_km: Vector2) -> float:
 	var d := to_km - from_km
 	return fmod(rad_to_deg(atan2(d.x, d.y)) + 360.0, 360.0)
+
+func _to_relative_bearing(abs_bearing: float) -> float:
+	return fmod(abs_bearing - GameState.heading_deg + 360.0, 360.0)
 
 func _distance(a: Vector2, b: Vector2) -> float:
 	return a.distance_to(b)
@@ -411,7 +414,9 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 	if float(GameState.stations["radar_room"].get("cooldown_remaining", 0.0)) > 0.0:
 		Server.send_to_peer(peer_id, {"type": "error", "message": "radar_room on cooldown (%.1fs)" % float(GameState.stations["radar_room"]["cooldown_remaining"])})
 		return
-	var bearing_deg: float = float(data.get("bearing_deg", 0.0))
+	var bearing_deg_rel: float = float(data.get("bearing_deg", 0.0))
+	# bearing_deg is relative to ship heading — convert to world bearing for cone math
+	var bearing_deg_world: float = fmod(bearing_deg_rel + GameState.heading_deg + 360.0, 360.0)
 	var cone_deg: float = float(data.get("cone_deg", 30.0))
 	var sens_skill: int = int(GameState.crew[operator]["skills"].get("sensors", 0))
 	var base_active_error: float = maxf(0.3, (5.0 - float(sens_skill) * 0.4) * 0.30)
@@ -419,7 +424,7 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 	var dist := _distance(GameState.position_km, enemy["position_km"])
 	if dist <= 50.0:
 		var bearing_to_enemy := _bearing(GameState.position_km, enemy["position_km"])
-		var diff: float = abs(fmod(bearing_to_enemy - bearing_deg + 540.0, 360.0) - 180.0)
+		var diff: float = abs(fmod(bearing_to_enemy - bearing_deg_world + 540.0, 360.0) - 180.0)
 		if diff <= cone_deg / 2.0:
 			# Error scales linearly with distance: full base error at 50km active range.
 			var error_km: float = maxf(0.15, base_active_error * (dist / 50.0))
@@ -428,7 +433,7 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 			var offset := Vector2(cos(angle), sin(angle)) * r
 			results.append({
 				"id": "contact_01",
-				"bearing_deg": bearing_to_enemy,
+				"bearing_deg": _to_relative_bearing(bearing_to_enemy),
 				"position_estimate": {
 					"x": enemy["position_km"].x + offset.x,
 					"y": enemy["position_km"].y + offset.y
