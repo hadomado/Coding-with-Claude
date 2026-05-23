@@ -333,8 +333,14 @@ func _on_message(peer_id: int, msg: Dictionary) -> void:
 			match sid:
 				"radar_room": _action_radar_room(peer_id, data, data.get("action", ""))
 				"tactical":   _action_tactical(peer_id, data, data.get("action", ""))
-				"comms", "silo_a", "silo_b", "direct_fire", "point_defence":
-					Server.send_to_peer(peer_id, {"type": "error", "message": "station '%s' not yet implemented (Sub-plan 3)" % sid})
+				"silo_a", "silo_b":
+					_action_silo(peer_id, data, data.get("action", ""), sid)
+				"direct_fire":
+					_action_direct_fire(peer_id, data, data.get("action", ""))
+				"point_defence":
+					_action_point_defence(peer_id, data, data.get("action", ""))
+				"comms":
+					_action_comms(peer_id, data, data.get("action", ""))
 
 func _cmd_set_heading(peer_id: int, data: Dictionary) -> void:
 	var h: float = float(data.get("heading_deg", GameState.heading_deg))
@@ -454,6 +460,51 @@ func _action_radar_room(peer_id: int, data: Dictionary, action: String) -> void:
 		"contacts": results, "status": "ok",
 		"stealth_penalty": "-0.5 for 30s"
 	})
+
+func _action_silo(peer_id: int, data: Dictionary, action: String, sid: String) -> void:
+	if action != "fire":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown silo action: %s" % action})
+		return
+	var operator := GameState.crewed_by(sid)
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at %s" % sid})
+		return
+	if GameState.stations[sid]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "%s is offline" % sid})
+		return
+	if float(GameState.stations[sid]["cooldown_remaining"]) > 0.0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "%s on cooldown (%.1fs)" % [sid, float(GameState.stations[sid]["cooldown_remaining"])]})
+		return
+	var payload: String = GameState.magazine.get(sid, "")
+	if payload == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "%s is empty — load a payload first" % sid})
+		return
+	var bearing_rel: float = float(data.get("bearing_deg", 0.0))
+	var bearing_world: float = fmod(bearing_rel + GameState.heading_deg + 360.0, 360.0)
+	var spawn_id: int
+	if payload == "asm":
+		spawn_id = spawn_missile(GameState.position_km, bearing_world, "player")
+		_stealth_timers["missile_launch"] = 30.0
+	else:  # decoy
+		spawn_id = spawn_decoy(GameState.position_km, bearing_world)
+	GameState.magazine[sid] = ""
+	GameState.stations[sid]["cooldown_remaining"] = 5.0
+	GameState.stations[sid]["current_action"] = "fired_%s" % payload
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": sid, "action_taken": "fire",
+		"payload": payload, "spawn_id": spawn_id,
+		"bearing_deg": bearing_rel, "status": "ok"
+	})
+
+func _action_direct_fire(_peer_id: int, _data: Dictionary, _action: String) -> void:
+	pass  # Task 4
+
+func _action_point_defence(_peer_id: int, _data: Dictionary, _action: String) -> void:
+	pass  # Task 5
+
+func _action_comms(_peer_id: int, _data: Dictionary, _action: String) -> void:
+	pass  # Task 7
 
 func _action_tactical(peer_id: int, data: Dictionary, action: String) -> void:
 	if action != "track_contact":
