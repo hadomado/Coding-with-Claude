@@ -199,8 +199,8 @@ Redistributes shield HP across the four arcs. Total cannot exceed 800. Requires 
 
 ---
 
-### Comms — `transmit` *(not yet implemented)*
-Requires crew at `comms`.
+### Comms — `transmit`
+Requires crew at `comms`. Performs a skill roll (`rand(1,10) + command_skill`).
 
 ```json
 {"type":"command","action":"station_action","data":{"station_id":"comms","action":"transmit","mode":"false_id"}}
@@ -208,32 +208,50 @@ Requires crew at `comms`.
 
 Valid modes: `true_id`, `false_id`, `silence`.
 
+**Response:** `{"action_taken":"transmit","mode":"false_id","roll":14,"cmd_skill":9,"outcome":"success_paused_20s","status":"ok"}`
+
+| Mode | Threshold | Success outcome | Failure outcome |
+|------|-----------|-----------------|-----------------|
+| `true_id` | roll ≥ 8 | `success_standing_down` → game_over win | `failure_no_effect` |
+| `false_id` | roll ≥ 12 | `success_paused_20s` (enemy pauses 20s) | `failure_enemy_alert` (enemy goes active) |
+| `silence` | always | `silence_timer_started` (enemy goes active after 5s) | — |
+
 ---
 
-### Silo A / Silo B — `fire` *(not yet implemented)*
-Requires crew at `silo_a` or `silo_b`.
+### Silo A / Silo B — `fire`
+Requires crew at `silo_a` or `silo_b`. Fires the loaded payload. `bearing_deg` is relative to ship heading.
 
 ```json
 {"type":"command","action":"station_action","data":{"station_id":"silo_a","action":"fire","bearing_deg":34}}
 ```
 
+**Response:** `{"action_taken":"fire","payload":"asm","spawn_id":1,"bearing_deg":34,"status":"ok"}`
+
+Firing an ASM sets a 30-second stealth penalty (×0.800 multiplier).
+
 ---
 
-### Direct Fire — `designate_target` *(not yet implemented)*
-Requires crew at `direct_fire`.
+### Direct Fire — `designate_target`
+Requires crew at `direct_fire`. Auto-fires on 3s cooldown while target is within 15 km.
 
 ```json
 {"type":"command","action":"station_action","data":{"station_id":"direct_fire","action":"designate_target","target_id":"enemy_ship_01"}}
 ```
 
+**Response:** `{"action_taken":"designate_target","target_id":"enemy_ship_01","status":"ok"}`
+
+Hit events broadcast: `{"type":"event","event":"direct_fire_hit","target":"enemy_ship_01","dist_km":8.3}`
+
 ---
 
-### Point Defence — `designate_target` *(not yet implemented)*
-Requires crew at `point_defence`.
+### Point Defence — `designate_target`
+Requires crew at `point_defence`. Auto-fires on 1s cooldown while target is within 8 km. Target must be a missile or decoy id (integer).
 
 ```json
-{"type":"command","action":"station_action","data":{"station_id":"point_defence","action":"designate_target","target_id":"missile_01"}}
+{"type":"command","action":"station_action","data":{"station_id":"point_defence","action":"designate_target","target_id":1}}
 ```
+
+**Response:** `{"action_taken":"designate_target","target_id":1,"status":"ok"}`
 
 ---
 
@@ -283,3 +301,15 @@ Current stealth value is included in `get_ship_state` as `stealth_current`.
 - **Relative bearing** (used in all radar/scan outputs and `active_scan` input): 0° = dead ahead (ship heading), 90° = starboard, 180° = astern, 270° = port.
 - **Player start:** (0, 0), heading 010°
 - **Enemy start:** (20, 90) km, approximately absolute bearing 013° at ~92 km range
+
+---
+
+## Game Over
+
+Broadcast to all connected peers when a win or loss condition is reached:
+
+```json
+{"type":"game_over","result":"win","reason":"enemy_destroyed"}
+{"type":"game_over","result":"win","reason":"diplomatic_resolution"}
+{"type":"game_over","result":"lose","reason":"ship_destroyed"}
+```
