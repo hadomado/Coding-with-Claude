@@ -84,3 +84,11 @@ func send_to_peer(id: int, msg: Dictionary) -> void:
 	var peer: WebSocketPeer = _peers[id]["ws"]
 	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		peer.send_text(JSON.stringify(msg))
+
+func broadcast(msg: Dictionary) -> void:
+	var text := JSON.stringify(msg)
+	for id in _peers.keys():
+		var entry: Dictionary = _peers[id]
+		var peer: WebSocketPeer = entry["ws"]
+		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			peer.send_text(text)
