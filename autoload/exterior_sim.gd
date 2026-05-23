@@ -34,6 +34,8 @@ var _tactical_dossier: Dictionary = {}
 var _missile_id_counter: int = 0
 var _stealth_timers: Dictionary = {"active_scan": 0.0, "missile_launch": 0.0}
 var _game_over_sent: bool = false
+var _direct_fire_target: String = ""
+var _pd_target_id: int = -1
 
 func _ready() -> void:
 	Server.message_received.connect(_on_message)
@@ -53,6 +55,7 @@ func _process(delta: float) -> void:
 		_run_passive_scan()
 	_tick_tactical(delta)
 	_tick_stealth_timers(delta)
+	_tick_direct_fire(delta)
 
 func _tick_player(delta: float) -> void:
 	if GameState.speed_kms <= 0.0:
@@ -263,6 +266,31 @@ func _tick_stealth_timers(delta: float) -> void:
 	for key in _stealth_timers:
 		if _stealth_timers[key] > 0.0:
 			_stealth_timers[key] = maxf(0.0, _stealth_timers[key] - delta)
+
+func _tick_direct_fire(delta: float) -> void:
+	if _direct_fire_target == "":
+		return
+	if GameState.crewed_by("direct_fire") == "" or GameState.stations["direct_fire"]["hp"] == 0:
+		return
+	if _direct_fire_target != "enemy_ship_01" or int(enemy["hull_hp"]) <= 0:
+		return
+	var st: Dictionary = GameState.stations["direct_fire"]
+	st["cooldown_remaining"] = maxf(0.0, float(st["cooldown_remaining"]) - delta)
+	if float(st["cooldown_remaining"]) > 0.0:
+		return
+	var dist := _distance(GameState.position_km, enemy["position_km"])
+	if dist > 15.0:
+		return
+	var operator := GameState.crewed_by("direct_fire")
+	var wpn_skill: int = int(GameState.crew[operator]["skills"].get("weapons", 5))
+	var accuracy: float = clampf(0.85 - (dist / 15.0) * 0.40 + float(wpn_skill) * 0.01, 0.0, 1.0)
+	st["cooldown_remaining"] = 3.0
+	if randf() <= accuracy:
+		apply_enemy_damage(80)
+		print("ExteriorSim: direct_fire HIT enemy at %.1fkm (acc=%.2f)" % [dist, accuracy])
+		Server.broadcast({"type": "event", "event": "direct_fire_hit", "target": "enemy_ship_01", "dist_km": dist})
+	else:
+		print("ExteriorSim: direct_fire MISS at %.1fkm (acc=%.2f)" % [dist, accuracy])
 
 func get_stealth_current() -> float:
 	# Multiplicative so no combination can drive stealth to 0× or negative.
@@ -520,8 +548,25 @@ func _action_silo(peer_id: int, data: Dictionary, action: String, sid: String) -
 		"bearing_deg": bearing_rel, "status": "ok"
 	})
 
-func _action_direct_fire(_peer_id: int, _data: Dictionary, _action: String) -> void:
-	pass  # Task 4
+func _action_direct_fire(peer_id: int, data: Dictionary, action: String) -> void:
+	if action != "designate_target":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown direct_fire action: %s" % action})
+		return
+	var operator := GameState.crewed_by("direct_fire")
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at direct_fire"})
+		return
+	if GameState.stations["direct_fire"]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "direct_fire is offline"})
+		return
+	var target_id: String = data.get("target_id", "")
+	_direct_fire_target = target_id
+	GameState.stations["direct_fire"]["current_action"] = "targeting:%s" % target_id
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": "direct_fire", "action_taken": "designate_target",
+		"target_id": target_id, "status": "ok"
+	})
 
 func _action_point_defence(_peer_id: int, _data: Dictionary, _action: String) -> void:
 	pass  # Task 5
