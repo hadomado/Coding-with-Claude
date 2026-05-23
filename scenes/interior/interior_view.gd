@@ -62,6 +62,17 @@ func _process(delta: float) -> void:
 			st["cooldown_remaining"] = maxf(0.0, st["cooldown_remaining"] - delta)
 			if st["cooldown_remaining"] == 0.0:
 				st["current_action"] = ""
+
+	# Shield recharge: active when either shields station is crewed
+	var shields_operator := GameState.crewed_by("shields_port")
+	if shields_operator == "":
+		shields_operator = GameState.crewed_by("shields_starboard")
+	if shields_operator != "":
+		var eng_skill: int = int(GameState.crew[shields_operator]["skills"].get("engineering", 0))
+		var rate: float = 10.0 + float(eng_skill) * 0.5
+		for arc in ["fore", "aft", "port", "starboard"]:
+			GameState.shields[arc] = mini(200, GameState.shields[arc] + int(rate * delta))
+
 	queue_redraw()
 
 func cell_to_pixel(cell: Vector2i) -> Vector2:
