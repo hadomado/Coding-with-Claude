@@ -143,7 +143,8 @@ func _tick_missiles(delta: float) -> void:
 			if m["source_id"] == "player" and _distance(m["position_km"] as Vector2, enemy["position_km"]) <= 0.5:
 				m["state"] = "detonated"
 				missile_detonated.emit(m["id"], m["position_km"] as Vector2, "enemy")
-				print("ExteriorSim: missile %d hit enemy (sub-plan 3 applies damage)" % m["id"])
+				apply_enemy_damage(200)
+				print("ExteriorSim: missile %d hit enemy" % m["id"])
 				to_remove.append(m)
 				continue
 			if m["source_id"] != "player" and _distance(m["position_km"] as Vector2, GameState.position_km) <= 0.5:
@@ -282,6 +283,18 @@ func check_player_game_over() -> void:
 		_game_over_sent = true
 		Server.broadcast({"type": "game_over", "result": "lose", "reason": "ship_destroyed"})
 		print("ExteriorSim: GAME OVER — LOSE (player ship destroyed)")
+
+func apply_enemy_damage(base_damage: int) -> void:
+	var net := maxi(0, base_damage - int(enemy["armor"]))
+	enemy["hull_hp"] = maxi(0, int(enemy["hull_hp"]) - net)
+	print("ExteriorSim: enemy takes %d damage (net), hull_hp=%d" % [net, enemy["hull_hp"]])
+	_check_enemy_game_over()
+
+func _check_enemy_game_over() -> void:
+	if int(enemy["hull_hp"]) <= 0 and not _game_over_sent:
+		_game_over_sent = true
+		Server.broadcast({"type": "game_over", "result": "win", "reason": "enemy_destroyed"})
+		print("ExteriorSim: GAME OVER — WIN (enemy destroyed)")
 
 func spawn_missile(origin_km: Vector2, bearing_deg: float, source_id: String) -> int:
 	# Sub-plan 3: add `if source_id == "player": _stealth_timers["missile_launch"] = 30.0` here
