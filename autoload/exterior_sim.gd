@@ -36,6 +36,8 @@ var _stealth_timers: Dictionary = {"active_scan": 0.0, "missile_launch": 0.0}
 var _game_over_sent: bool = false
 var _direct_fire_target: String = ""
 var _pd_target_id: int = -1
+var _enemy_pause_timer: float = 0.0
+var _comms_silence_timer: float = 0.0
 
 func _ready() -> void:
 	Server.message_received.connect(_on_message)
@@ -69,9 +71,19 @@ func _tick_enemy(delta: float) -> void:
 		return
 	var rad := deg_to_rad(enemy["heading_deg"])
 	enemy["position_km"] = (enemy["position_km"] as Vector2) + Vector2(sin(rad), cos(rad)) * float(enemy["speed_kms"]) * delta
+	if _enemy_pause_timer > 0.0:
+		_enemy_pause_timer = maxf(0.0, _enemy_pause_timer - delta)
+	if _comms_silence_timer > 0.0:
+		_comms_silence_timer -= delta
+		if _comms_silence_timer <= 0.0 and enemy["alert"] == "passive":
+			enemy["alert"] = "active"
+			enemy_alert_changed.emit("active")
+			print("ExteriorSim: enemy goes ACTIVE after comms silence")
 	_tick_enemy_ai(delta)
 
 func _tick_enemy_ai(delta: float) -> void:
+	if _enemy_pause_timer > 0.0:
+		return
 	var stealth := get_stealth_current()
 	var dist := _distance(GameState.position_km, enemy["position_km"])
 
@@ -649,8 +661,53 @@ func _action_point_defence(peer_id: int, data: Dictionary, action: String) -> vo
 		"target_id": target_id, "status": "ok"
 	})
 
-func _action_comms(_peer_id: int, _data: Dictionary, _action: String) -> void:
-	pass  # Task 7
+func _action_comms(peer_id: int, data: Dictionary, action: String) -> void:
+	if action != "transmit":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown comms action: %s" % action})
+		return
+	var operator := GameState.crewed_by("comms")
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at comms"})
+		return
+	if GameState.stations["comms"]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "comms is offline"})
+		return
+	var mode: String = data.get("mode", "")
+	if mode not in ["true_id", "false_id", "silence"]:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "invalid mode: %s (valid: true_id, false_id, silence)" % mode})
+		return
+	var cmd_skill: int = int(GameState.crew[operator]["skills"].get("command", 5))
+	var roll: int = randi_range(1, 10) + cmd_skill
+	var outcome: String
+	match mode:
+		"true_id":
+			if roll >= 8:
+				outcome = "success_standing_down"
+				enemy["alert"] = "passive"
+				enemy["hull_hp"] = 0
+				if not _game_over_sent:
+					_game_over_sent = true
+					Server.broadcast({"type": "game_over", "result": "win", "reason": "diplomatic_resolution"})
+					print("ExteriorSim: GAME OVER — WIN (diplomatic resolution, roll=%d)" % roll)
+			else:
+				outcome = "failure_no_effect"
+		"false_id":
+			if roll >= 12:
+				outcome = "success_paused_20s"
+				_enemy_pause_timer = 20.0
+			else:
+				outcome = "failure_enemy_alert"
+				if enemy["alert"] == "passive":
+					enemy["alert"] = "active"
+					enemy_alert_changed.emit("active")
+		"silence":
+			outcome = "silence_timer_started"
+			_comms_silence_timer = 5.0
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": "comms", "action_taken": "transmit",
+		"mode": mode, "roll": roll, "cmd_skill": cmd_skill, "outcome": outcome, "status": "ok"
+	})
 
 func _action_tactical(peer_id: int, data: Dictionary, action: String) -> void:
 	if action != "track_contact":
