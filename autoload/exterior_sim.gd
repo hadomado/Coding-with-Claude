@@ -56,6 +56,7 @@ func _process(delta: float) -> void:
 	_tick_tactical(delta)
 	_tick_stealth_timers(delta)
 	_tick_direct_fire(delta)
+	_tick_point_defence(delta)
 
 func _tick_player(delta: float) -> void:
 	if GameState.speed_kms <= 0.0:
@@ -291,6 +292,65 @@ func _tick_direct_fire(delta: float) -> void:
 		Server.broadcast({"type": "event", "event": "direct_fire_hit", "target": "enemy_ship_01", "dist_km": dist})
 	else:
 		print("ExteriorSim: direct_fire MISS at %.1fkm (acc=%.2f)" % [dist, accuracy])
+
+func _tick_point_defence(delta: float) -> void:
+	if _pd_target_id < 0:
+		return
+	if GameState.crewed_by("point_defence") == "" or GameState.stations["point_defence"]["hp"] == 0:
+		return
+	var target_pos: Vector2 = Vector2.ZERO
+	var target_found := false
+	for m in missiles:
+		if m["id"] == _pd_target_id and m["state"] != "detonated":
+			target_pos = m["position_km"]
+			target_found = true
+			break
+	if not target_found:
+		for d in decoys:
+			if d["id"] == _pd_target_id and int(d["hp"]) > 0:
+				target_pos = d["position_km"]
+				target_found = true
+				break
+	if not target_found:
+		_pd_target_id = -1
+		GameState.stations["point_defence"]["current_action"] = ""
+		return
+	var st: Dictionary = GameState.stations["point_defence"]
+	st["cooldown_remaining"] = maxf(0.0, float(st["cooldown_remaining"]) - delta)
+	if float(st["cooldown_remaining"]) > 0.0:
+		return
+	var dist := _distance(GameState.position_km, target_pos)
+	if dist > 8.0:
+		return
+	var operator := GameState.crewed_by("point_defence")
+	var wpn_skill: int = int(GameState.crew[operator]["skills"].get("weapons", 5))
+	var accuracy: float = clampf(0.90 - (dist / 8.0) * 0.30 + float(wpn_skill) * 0.01, 0.0, 1.0)
+	st["cooldown_remaining"] = 1.0
+	if randf() <= accuracy:
+		for m in missiles:
+			if m["id"] == _pd_target_id:
+				m["hp"] = int(m["hp"]) - 30
+				if int(m["hp"]) <= 0:
+					m["state"] = "detonated"
+					missile_detonated.emit(m["id"], m["position_km"] as Vector2, "pd_kill")
+					_pd_target_id = -1
+					GameState.stations["point_defence"]["current_action"] = ""
+					print("ExteriorSim: point_defence DESTROYED missile %d" % m["id"])
+				else:
+					print("ExteriorSim: point_defence HIT missile %d (hp=%d)" % [m["id"], m["hp"]])
+				return
+		for d in decoys:
+			if d["id"] == _pd_target_id:
+				d["hp"] = int(d["hp"]) - 30
+				if int(d["hp"]) <= 0:
+					_pd_target_id = -1
+					GameState.stations["point_defence"]["current_action"] = ""
+					print("ExteriorSim: point_defence DESTROYED decoy %d" % d["id"])
+				else:
+					print("ExteriorSim: point_defence HIT decoy %d (hp=%d)" % [d["id"], d["hp"]])
+				return
+	else:
+		print("ExteriorSim: point_defence MISS at %.1fkm" % dist)
 
 func get_stealth_current() -> float:
 	# Multiplicative so no combination can drive stealth to 0× or negative.
@@ -568,8 +628,26 @@ func _action_direct_fire(peer_id: int, data: Dictionary, action: String) -> void
 		"target_id": target_id, "status": "ok"
 	})
 
-func _action_point_defence(_peer_id: int, _data: Dictionary, _action: String) -> void:
-	pass  # Task 5
+func _action_point_defence(peer_id: int, data: Dictionary, action: String) -> void:
+	if action != "designate_target":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "unknown point_defence action: %s" % action})
+		return
+	var operator := GameState.crewed_by("point_defence")
+	if operator == "":
+		Server.send_to_peer(peer_id, {"type": "error", "message": "no crew at point_defence"})
+		return
+	if GameState.stations["point_defence"]["hp"] == 0:
+		Server.send_to_peer(peer_id, {"type": "error", "message": "point_defence is offline"})
+		return
+	var target_id_raw: Variant = data.get("target_id", -1)
+	var target_id: int = int(target_id_raw) if typeof(target_id_raw) == TYPE_INT or typeof(target_id_raw) == TYPE_FLOAT else -1
+	_pd_target_id = target_id
+	GameState.stations["point_defence"]["current_action"] = "targeting:%d" % target_id
+	Server.send_to_peer(peer_id, {
+		"type": "ack", "action": "station_action", "peer_id": peer_id,
+		"station_id": "point_defence", "action_taken": "designate_target",
+		"target_id": target_id, "status": "ok"
+	})
 
 func _action_comms(_peer_id: int, _data: Dictionary, _action: String) -> void:
 	pass  # Task 7
