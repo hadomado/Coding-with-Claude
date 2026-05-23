@@ -33,6 +33,7 @@ var _tactical_timer: float = 0.0
 var _tactical_dossier: Dictionary = {}
 var _missile_id_counter: int = 0
 var _stealth_timers: Dictionary = {"active_scan": 0.0, "missile_launch": 0.0}
+var _game_over_sent: bool = false
 
 func _ready() -> void:
 	Server.message_received.connect(_on_message)
@@ -277,7 +278,8 @@ func get_stealth_current() -> float:
 	return GameState.stealth_base * factor
 
 func check_player_game_over() -> void:
-	if GameState.hull_hp <= 0:
+	if GameState.hull_hp <= 0 and not _game_over_sent:
+		_game_over_sent = true
 		Server.broadcast({"type": "game_over", "result": "lose", "reason": "ship_destroyed"})
 		print("ExteriorSim: GAME OVER — LOSE (player ship destroyed)")
 
