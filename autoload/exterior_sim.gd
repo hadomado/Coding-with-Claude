@@ -3,6 +3,7 @@ extends Node
 # Signals for Sub-plan 3 integration
 signal missile_detonated(missile_id: int, pos_km: Vector2, hit_target_id: String)
 signal enemy_alert_changed(new_state: String)
+signal player_hit(attacker_pos: Vector2, base_damage: int)
 
 # Coordinate system: Vector2(x=east_km, y=north_km)
 # Bearing: 0=North(+Y), clockwise. bearing = fmod(deg(atan2(dx,dy))+360,360)
@@ -87,7 +88,8 @@ func _tick_enemy_ai(delta: float) -> void:
 		enemy["direct_fire_cooldown"] = float(enemy["direct_fire_cooldown"]) - delta
 		if float(enemy["direct_fire_cooldown"]) <= 0.0 and dist <= 15.0:
 			enemy["direct_fire_cooldown"] = 3.0
-			print("ExteriorSim: enemy DIRECT FIRE at dist=%.1fkm (sub-plan 3 applies 80 hull dmg)" % dist)
+			print("ExteriorSim: enemy DIRECT FIRE at dist=%.1fkm" % dist)
+			player_hit.emit(enemy["position_km"] as Vector2, 80)
 
 		# Missile launch (range 60km, 2 missiles total, 15s between launches)
 		enemy["missile_launch_cooldown"] = maxf(0.0, float(enemy["missile_launch_cooldown"]) - delta)
@@ -146,7 +148,8 @@ func _tick_missiles(delta: float) -> void:
 			if m["source_id"] != "player" and _distance(m["position_km"] as Vector2, GameState.position_km) <= 0.5:
 				m["state"] = "detonated"
 				missile_detonated.emit(m["id"], m["position_km"] as Vector2, "player")
-				print("ExteriorSim: missile %d hit player (sub-plan 3 applies damage)" % m["id"])
+				player_hit.emit(m["position_km"] as Vector2, 200)
+				print("ExteriorSim: missile %d hit player" % m["id"])
 				to_remove.append(m)
 				continue
 			for d in decoys:
@@ -272,6 +275,11 @@ func get_stealth_current() -> float:
 	elif GameState.speed_kms < 0.05 and _stealth_timers["active_scan"] == 0.0 and _stealth_timers["missile_launch"] == 0.0:
 		factor *= 1.200   # +0.3 equivalent (20% bonus)
 	return GameState.stealth_base * factor
+
+func check_player_game_over() -> void:
+	if GameState.hull_hp <= 0:
+		Server.broadcast({"type": "game_over", "result": "lose", "reason": "ship_destroyed"})
+		print("ExteriorSim: GAME OVER — LOSE (player ship destroyed)")
 
 func spawn_missile(origin_km: Vector2, bearing_deg: float, source_id: String) -> int:
 	# Sub-plan 3: add `if source_id == "player": _stealth_timers["missile_launch"] = 30.0` here

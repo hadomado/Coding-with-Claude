@@ -53,6 +53,7 @@ func _ready() -> void:
 	print("InteriorView: ready")
 	_spawn_crew()
 	Server.message_received.connect(_on_message)
+	ExteriorSim.player_hit.connect(_on_player_hit)
 
 func _process(delta: float) -> void:
 	for sid in GameState.stations:
@@ -313,6 +314,51 @@ func _action_hangar(peer_id: int, data: Dictionary, action: String) -> void:
 			Server.send_to_peer(peer_id, {"type": "ack", "action": "station_action", "peer_id": peer_id, "station_id": "hangar", "action_taken": "unload", "silo_id": silo_id, "status": "ok", "reserve": reserve})
 		_:
 			Server.send_to_peer(peer_id, {"type": "error", "message": "unknown hangar action: %s" % action})
+
+func _on_player_hit(attacker_pos: Vector2, base_damage: int) -> void:
+	var net_damage := maxi(0, base_damage - GameState.armor)
+	GameState.hull_hp = maxi(0, GameState.hull_hp - net_damage)
+	var hit_cell := _random_hit_cell(attacker_pos)
+	print("InteriorView: player hull hit at (%d,%d), -%d HP (net), hull=%d" % [hit_cell.x, hit_cell.y, net_damage, GameState.hull_hp])
+
+	# Station damage on hit cell
+	for sid in STATION_RECTS:
+		var sr: Rect2i = STATION_RECTS[sid]
+		if sr.has_point(hit_cell):
+			GameState.stations[sid]["hp"] = maxi(0, GameState.stations[sid]["hp"] - 80)
+			print("InteriorView: %s takes 80 damage, hp=%d" % [sid, GameState.stations[sid]["hp"]])
+			break
+
+	# Crew on hit cell take 50 HP damage
+	for cid in GameState.crew:
+		var c: Dictionary = GameState.crew[cid]
+		if c["hp"] > 0 and c["cell"] == hit_cell:
+			GameState.crew[cid]["hp"] = maxi(0, c["hp"] - 50)
+			print("InteriorView: %s takes 50 damage from hit, hp=%d" % [cid, GameState.crew[cid]["hp"]])
+
+	ExteriorSim.check_player_game_over()
+
+func _random_hit_cell(attacker_pos: Vector2) -> Vector2i:
+	var dx := attacker_pos.x - GameState.position_km.x
+	var dy := attacker_pos.y - GameState.position_km.y
+	var abs_bearing := fmod(rad_to_deg(atan2(dx, dy)) + 360.0, 360.0)
+	var rel := fmod(abs_bearing - GameState.heading_deg + 360.0, 360.0)
+	var col_min: int; var col_max: int; var row_min: int; var row_max: int
+	if rel < 45.0 or rel >= 315.0:   # fore
+		col_min = 1; col_max = 10; row_min = 1; row_max = 4
+	elif rel < 135.0:                 # starboard
+		col_min = 8; col_max = 10; row_min = 1; row_max = 16
+	elif rel < 225.0:                 # aft
+		col_min = 1; col_max = 10; row_min = 13; row_max = 16
+	else:                             # port
+		col_min = 1; col_max = 3; row_min = 1; row_max = 16
+	for _attempt in range(20):
+		var col := col_min + randi() % (col_max - col_min + 1)
+		var row := row_min + randi() % (row_max - row_min + 1)
+		var cell := Vector2i(col, row)
+		if GameState.grid.is_floor(cell):
+			return cell
+	return Vector2i(5, 9)  # fallback: hangar centre
 
 func _action_shields(peer_id: int, data: Dictionary, action: String, sid: String) -> void:
 	if action != "set_distribution":
